@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       build_mode:
-        description: 'Build mode (unsigned-ipa requires no Apple cert; signed-ipa requires GitHub Secrets)'
+        description: 'Build mode (simulator-app for Appetize.io browser testing, unsigned-ipa for device sideload, signed-ipa for TestFlight/App Store)'
         required: true
-        default: 'unsigned-ipa'
+        default: 'simulator-app'
         type: choice
         options:
+          - simulator-app
           - unsigned-ipa
           - signed-ipa
       export_method:
@@ -70,6 +71,23 @@ jobs:
             --dart-define=API_BASE_URL="${API_BASE_URL}"
           cd ios
           pod install
+
+      - name: Build iOS Simulator app for browser testing (Appetize.io)
+        if: env.BUILD_MODE == 'unsigned-ipa' || env.BUILD_MODE == 'simulator-app'
+        run: |
+          flutter build ios --simulator --debug \
+            --dart-define=API_BASE_URL="${API_BASE_URL}"
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/ios/iphonesimulator/Runner.app \
+            build/ios/iphonesimulator/HRMS-Mobile-Simulator.app.zip
+
+      - name: Upload iOS Simulator artifact (for Appetize.io)
+        if: env.BUILD_MODE == 'unsigned-ipa' || env.BUILD_MODE == 'simulator-app'
+        uses: actions/upload-artifact@v4
+        with:
+          name: HRMS-Mobile-iOS-simulator
+          path: build/ios/iphonesimulator/HRMS-Mobile-Simulator.app.zip
+          retention-days: 14
 
       - name: Build unsigned iOS app & package unsigned IPA
         if: env.BUILD_MODE == 'unsigned-ipa'
