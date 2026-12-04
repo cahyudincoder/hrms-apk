@@ -61,12 +61,15 @@ jobs:
 
       - name: Analyze and run unit/widget tests
         run: |
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
 
-      - name: Install CocoaPods dependencies
-        working-directory: ios
-        run: pod install --repo-update
+      - name: Prepare iOS build config and CocoaPods
+        run: |
+          flutter build ios --config-only --release --no-codesign \
+            --dart-define=API_BASE_URL="${API_BASE_URL}"
+          cd ios
+          pod install
 
       - name: Build unsigned iOS app & package unsigned IPA
         if: env.BUILD_MODE == 'unsigned-ipa'

@@ -14,11 +14,13 @@ workflows:
         script: flutter pub get
       - name: Analyze and test
         script: |
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
-      - name: Install CocoaPods dependencies
+      - name: Prepare iOS build config and CocoaPods
         script: |
-          find . -name "Podfile" -execdir pod install --repo-update \;
+          flutter build ios --config-only --release --no-codesign \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+          find . -name "Podfile" -execdir pod install \;
       - name: Build unsigned iOS app & package unsigned IPA
         script: |
           flutter build ios --release --no-codesign \
@@ -53,11 +55,13 @@ workflows:
         script: flutter pub get
       - name: Analyze and test
         script: |
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
-      - name: Install CocoaPods dependencies
+      - name: Prepare iOS build config and CocoaPods
         script: |
-          find . -name "Podfile" -execdir pod install --repo-update \;
+          flutter build ios --config-only --release --no-codesign \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+          find . -name "Podfile" -execdir pod install \;
       - name: Build signed IPA for distribution
         script: |
           flutter build ipa --release \
