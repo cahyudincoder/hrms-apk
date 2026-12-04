@@ -7,9 +7,11 @@ import 'package:hrms_apk/models/employee_profile.dart';
 import 'package:hrms_apk/models/employee_record.dart';
 import 'package:hrms_apk/models/inside_checktime_record.dart';
 import 'package:hrms_apk/models/pay_slip.dart';
+import 'package:hrms_apk/models/performance.dart';
 import 'package:hrms_apk/models/skd.dart';
 import 'package:hrms_apk/models/training.dart';
 import 'package:hrms_apk/screens/login_screen.dart';
+import 'package:hrms_apk/screens/performance_screen.dart';
 import 'package:hrms_apk/screens/slip_list_screen.dart';
 import 'package:hrms_apk/utils/portrait_photo.dart';
 import 'package:hrms_apk/utils/skd_date.dart';
@@ -57,7 +59,12 @@ void main() {
 
   test('parses employee record responses', () {
     final collection = EmployeeRecordCollection.fromJson({
-      'employee': {'name': 'Ayu Kurnia', 'nik': '1001'},
+      'employee': {
+        'name': 'Ayu Kurnia',
+        'nik': '1001',
+        'current_leave_id': '42494',
+        'current_leave_outstanding': '8',
+      },
       'records': [
         {'id': 7, 'periode': '2026-10', 'present_rate': '98.50'},
       ],
@@ -65,6 +72,8 @@ void main() {
 
     expect(collection.employeeName, 'Ayu Kurnia');
     expect(collection.nik, '1001');
+    expect(collection.currentLeaveId, 42494);
+    expect(collection.currentLeaveOutstanding, 8);
     expect(collection.records.single['periode'], '2026-10');
     expect(collection.records.single['present_rate'], '98.50');
   });
@@ -311,4 +320,203 @@ void main() {
     expect(find.text('Data overtime tidak ditemukan.'), findsOneWidget);
     expect(find.text('Instance of ApiException'), findsNothing);
   });
+
+  test('parses performance periods and detail responses', () {
+    final collection = PerformanceCollection.fromJson({
+      'employee': {
+        'name': 'KARYAWAN SATU',
+        'nik': '0002',
+        'dept_code': 'ICT',
+        'position_name': 'Staff',
+        'leader_name': 'ATASAN',
+      },
+      'records': [
+        {
+          'id_performance': 102,
+          'periode': 2026,
+          'dept_code': 'ICT',
+          'position_name': 'Staff',
+          'leader_name': 'ATASAN',
+          'masa_kerja_member': 38,
+          'has_recap': true,
+          'triwulan2': 90,
+          'grade2': 'A',
+          'triwulan4': 80,
+          'grade4': 'B',
+          'average': 85,
+          'grade': 'B',
+          'updated_at': '2026-12-01 10:00:00',
+        },
+      ],
+    });
+
+    expect(collection.employeeName, 'KARYAWAN SATU');
+    expect(collection.records.single.periode, 2026);
+    expect(collection.records.single.masaKerjaLabel, '3 Tahun 2 Bulan');
+    expect(collection.records.single.triwulan2, 90.0);
+
+    final detail = PerformanceDetail.fromJson({
+      'id_performance': 102,
+      'periode': 2026,
+      'triwulan': 2,
+      'triwulan_label': 'Jan-Jun',
+      'employee': {
+        'name': 'KARYAWAN SATU',
+        'nik': '0002',
+        'dept_code': 'ICT',
+        'position_name': 'Staff',
+      },
+      'columns': [
+        {
+          'label': 'Direct Leader',
+          'source': 'performance',
+          'total': 80,
+          'grade': 'B',
+          'weight': 1,
+          'weight_percentage': 100,
+          'weighted_total': 80,
+          'active': true,
+          'missing_category': false,
+        },
+      ],
+      'aspects': [
+        {
+          'id_aspek': 1,
+          'nama_aspek': 'Disiplin',
+          'cells': [
+            [
+              {'value': 80, 'grade': 'B'},
+            ],
+          ],
+        },
+      ],
+      'summary': {
+        'has_recap': true,
+        'weight_total': 1,
+        'grand_weighted_total': 80,
+        'grand_weighted_grade': 'B',
+        'incomplete_weighted_total': false,
+      },
+    });
+
+    expect(detail.triwulanLabel, 'Jan-Jun');
+    expect(detail.columns.single.label, 'Direct Leader');
+    expect(detail.aspects.single.namaAspek, 'Disiplin');
+    expect(detail.summary.grandWeightedTotal, 80.0);
+  });
+
+  testWidgets('navigates from Performance list to separate detail page', (
+    tester,
+  ) async {
+    final api = _FakePerformanceApiService();
+    await tester.pumpWidget(
+      MaterialApp(home: PerformanceScreen(api: api)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Periode 2026'), findsOneWidget);
+    expect(find.text('Periode 2025'), findsOneWidget);
+    expect(find.text('90.00'), findsOneWidget);
+
+    await tester.tap(find.text('Detail').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detail Jan-Jun 2026'), findsOneWidget);
+    expect(find.text('Disiplin'), findsOneWidget);
+    expect(find.text('Direct Leader'), findsOneWidget);
+    expect(find.text('Total Jumlah × Bobot: '), findsOneWidget);
+  });
+}
+
+class _FakePerformanceApiService extends ApiService {
+  @override
+  Future<PerformanceCollection> performances() async {
+    return const PerformanceCollection(
+      employeeName: 'KARYAWAN SATU',
+      nik: '0002',
+      deptCode: 'ICT',
+      positionName: 'Staff',
+      leaderName: 'ATASAN',
+      records: [
+        PerformancePeriodRecord(
+          idPerformance: 102,
+          periode: 2026,
+          deptCode: 'ICT',
+          positionName: 'Staff',
+          leaderName: 'ATASAN',
+          masaKerjaMember: 38,
+          hasRecap: true,
+          triwulan2: 90,
+          grade2: 'A',
+          triwulan4: 80,
+          grade4: 'B',
+          average: 85,
+          grade: 'B',
+          updatedAt: null,
+        ),
+        PerformancePeriodRecord(
+          idPerformance: 101,
+          periode: 2025,
+          deptCode: 'ICT',
+          positionName: 'Staff',
+          leaderName: 'ATASAN',
+          masaKerjaMember: 26,
+          hasRecap: false,
+          triwulan2: null,
+          grade2: null,
+          triwulan4: null,
+          grade4: null,
+          average: null,
+          grade: null,
+          updatedAt: null,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<PerformanceDetail> performanceDetail(
+    int performanceId,
+    int triwulan,
+  ) async {
+    return PerformanceDetail(
+      idPerformance: performanceId,
+      periode: 2026,
+      triwulan: triwulan,
+      triwulanLabel: triwulan == 2 ? 'Jan-Jun' : 'Jul-Dec',
+      employeeName: 'KARYAWAN SATU',
+      nik: '0002',
+      deptCode: 'ICT',
+      positionName: 'Staff',
+      columns: const [
+        PerformanceDetailColumn(
+          label: 'Direct Leader',
+          source: 'performance',
+          total: 90,
+          grade: 'A',
+          weight: 1,
+          weightPercentage: 100,
+          weightedTotal: 90,
+          active: true,
+          missingCategory: false,
+        ),
+      ],
+      aspects: const [
+        PerformanceDetailAspect(
+          idAspek: 1,
+          namaAspek: 'Disiplin',
+          cells: [
+            [PerformanceScoreCell(value: 90, grade: 'A')],
+          ],
+        ),
+      ],
+      summary: const PerformanceDetailSummary(
+        hasRecap: true,
+        weightTotal: 1,
+        grandWeightedTotal: 90,
+        grandWeightedGrade: 'A',
+        incompleteWeightedTotal: false,
+      ),
+    );
+  }
 }

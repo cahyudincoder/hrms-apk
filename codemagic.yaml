@@ -1,0 +1,73 @@
+workflows:
+  ios-unsigned-check:
+    name: HRMS Mobile iOS (Unsigned Build & Test)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      vars:
+        API_BASE_URL: "https://hrms.summitadyawinsa.co.id/api/mobile"
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Analyze and test
+        script: |
+          flutter analyze
+          flutter test
+      - name: Install CocoaPods dependencies
+        script: |
+          find . -name "Podfile" -execdir pod install --repo-update \;
+      - name: Build unsigned iOS app & package unsigned IPA
+        script: |
+          flutter build ios --release --no-codesign \
+            --dart-define=API_BASE_URL="$API_BASE_URL"
+          mkdir -p build/ios/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r -y HRMS-Mobile-unsigned.ipa Payload
+    artifacts:
+      - build/ios/ipa/HRMS-Mobile-unsigned.ipa
+
+  ios-release-testflight:
+    name: HRMS Mobile iOS (Signed IPA & TestFlight)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: codemagic_app_store_connect
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: id.co.summitadyawinsa.hrms
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: "id.co.summitadyawinsa.hrms"
+        API_BASE_URL: "https://hrms.summitadyawinsa.co.id/api/mobile"
+    scripts:
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Analyze and test
+        script: |
+          flutter analyze
+          flutter test
+      - name: Install CocoaPods dependencies
+        script: |
+          find . -name "Podfile" -execdir pod install --repo-update \;
+      - name: Build signed IPA for distribution
+        script: |
+          flutter build ipa --release \
+            --dart-define=API_BASE_URL="$API_BASE_URL" \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false

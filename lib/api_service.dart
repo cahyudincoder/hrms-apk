@@ -9,6 +9,7 @@ import 'models/employee_record.dart';
 import 'models/employee_profile.dart';
 import 'models/inside_checktime_record.dart';
 import 'models/pay_slip.dart';
+import 'models/performance.dart';
 import 'models/skd.dart';
 import 'models/training.dart';
 
@@ -239,8 +240,140 @@ class ApiService {
     return _employeeRecords('records/leaves');
   }
 
+  Future<Map<String, dynamic>> leaveFormOptions() {
+    return _authenticatedGet('records/leaves/form');
+  }
+
+  Future<Map<String, dynamic>> permitFormOptions() {
+    return _authenticatedGet('records/permits/form');
+  }
+
+  Future<void> deleteLeave(int id) async {
+    final token = await _requiredToken();
+    await _send(
+      () => _client.post(
+        _uri('records/leaves/$id/delete'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ),
+    );
+  }
+
+  Future<void> deletePermit(int id) async {
+    final token = await _requiredToken();
+    await _send(
+      () => _client.post(
+        _uri('records/permits/$id/delete'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ),
+    );
+  }
+
+  Future<void> createLeave({
+    required String category,
+    required DateTime startLeave,
+    required DateTime finishLeave,
+    required DateTime startWorking,
+    required String reason,
+    required String remark,
+    String? documentName,
+    Uint8List? documentBytes,
+  }) async {
+    final token = await _requiredToken();
+    final request = http.MultipartRequest('POST', _uri('records/leaves'))
+      ..headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      })
+      ..fields.addAll({
+        'category': category,
+        'start_leave': _dateParameter(startLeave),
+        'finish_leave': _dateParameter(finishLeave),
+        'start_working': _dateParameter(startWorking),
+        'reason': reason,
+        'remark': remark,
+      });
+    if (documentName != null && documentBytes != null) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'overlap_doc',
+          documentBytes,
+          filename: documentName,
+        ),
+      );
+    }
+    await _sendMultipart(request);
+  }
+
+  Future<void> createPermit({
+    required String category,
+    required int approverId,
+    required DateTime applyDate,
+    DateTime? start,
+    DateTime? finish,
+    required int minutes,
+    required String purpose,
+    required String complaint,
+    required String treatmentPlace,
+  }) async {
+    final token = await _requiredToken();
+    await _send(
+      () => _client.post(
+        _uri('records/permits'),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'category': category,
+          'disetujui': approverId,
+          'apply_date': _dateParameter(applyDate),
+          if (start != null) 'start_izin': start.toIso8601String(),
+          if (finish != null) 'finish_izin': finish.toIso8601String(),
+          'minutes': minutes,
+          'keperluan': purpose,
+          'keluhan': complaint,
+          'berobat_ke': treatmentPlace,
+        }),
+      ),
+    );
+  }
+
   Future<EmployeeRecordCollection> contracts() {
     return _employeeRecords('records/contracts');
+  }
+
+  Future<PerformanceCollection> performances() async {
+    try {
+      return PerformanceCollection.fromJson(
+        await _authenticatedGet('performance'),
+      );
+    } on FormatException {
+      throw const ApiException(
+        'Data performance dari server HRMS tidak valid.',
+      );
+    }
+  }
+
+  Future<PerformanceDetail> performanceDetail(
+    int performanceId,
+    int triwulan,
+  ) async {
+    try {
+      return PerformanceDetail.fromJson(
+        await _authenticatedGet('performance/$performanceId/detail/$triwulan'),
+      );
+    } on FormatException {
+      throw const ApiException(
+        'Detail performance dari server HRMS tidak valid.',
+      );
+    }
   }
 
   Future<List<TrainingInvitation>> trainingInvitations() async {
@@ -748,7 +881,10 @@ class ApiService {
           await _clearSessionState();
         }
         throw ApiException(
-          'Server mengembalikan error HTTP ${response.statusCode}.',
+          response.statusCode == 403
+              ? 'Server menolak permintaan penghapusan (HTTP 403). '
+                    'Pastikan backend terbaru sudah aktif.'
+              : 'Server mengembalikan error HTTP ${response.statusCode}.',
           statusCode: response.statusCode,
         );
       }

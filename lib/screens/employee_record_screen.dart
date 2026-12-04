@@ -13,6 +13,10 @@ class EmployeeRecordScreen extends StatefulWidget {
     required this.subtitleKeys,
     required this.statusKey,
     required this.fields,
+    this.statusFields = const [],
+    this.showLeaveBalance = false,
+    this.onCreate,
+    this.onDelete,
     this.statusLabels = const {},
     this.subtitleSeparator = ' - ',
     super.key,
@@ -26,6 +30,10 @@ class EmployeeRecordScreen extends StatefulWidget {
   final List<String> subtitleKeys;
   final String? statusKey;
   final List<EmployeeRecordField> fields;
+  final List<EmployeeRecordStatusField> statusFields;
+  final bool showLeaveBalance;
+  final Future<bool> Function(BuildContext context)? onCreate;
+  final Future<void> Function(Map<String, dynamic> record)? onDelete;
   final Map<String, String> statusLabels;
   final String subtitleSeparator;
 
@@ -116,12 +124,88 @@ class _EmployeeRecordScreenState extends State<EmployeeRecordScreen> {
         };
   }
 
+  String _statusFieldLabel(
+    Map<String, dynamic> record,
+    EmployeeRecordStatusField field,
+  ) {
+    final label = _statusLabel(_value(record, field.key));
+    return label.isEmpty ? '-' : label;
+  }
+
+  Future<void> _openCreateForm() async {
+    if (widget.onCreate == null) return;
+    final created = await widget.onCreate!(context);
+    if (created && mounted) await _load();
+  }
+
+  Future<void> _deleteRecord(Map<String, dynamic> record) async {
+    if (widget.onDelete == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus pengajuan?'),
+        content: const Text(
+          'Data pengajuan akan dihapus dan tidak dapat dikembalikan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.onDelete!(record);
+      if (mounted) await _load();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  bool _canDelete(Map<String, dynamic> record) {
+    final serverValue = record['can_delete'];
+    if (serverValue is bool) return serverValue;
+    if (serverValue != null) {
+      return serverValue.toString() == '1';
+    }
+
+    final rawStart = record.containsKey('start_izin')
+        ? record['start_izin'] ?? record['apply_date']
+        : record['start_leave'];
+    final startsAt = DateTime.tryParse(rawStart?.toString() ?? '');
+    return startsAt != null && DateTime.now().isBefore(startsAt);
+  }
+
   @override
   Widget build(BuildContext context) {
     final records = _collection?.records ?? const <Map<String, dynamic>>[];
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+        title: Text(widget.title),
+        actions: [
+          if (_collection != null && widget.onCreate != null)
+            TextButton.icon(
+              onPressed: _openCreateForm,
+              icon: const Icon(Icons.add),
+              label: const Text('Create'),
+            ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -156,6 +240,29 @@ class _EmployeeRecordScreenState extends State<EmployeeRecordScreen> {
                   ),
                   subtitle: Text('NIK ${_collection!.nik}'),
                   trailing: Text('${records.length} data'),
+                ),
+              if (widget.showLeaveBalance &&
+                  _collection?.currentLeaveOutstanding != null)
+                Card(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.event_available),
+                        const SizedBox(width: 10),
+                        const Expanded(child: Text('Sisa cuti aktif')),
+                        Text(
+                          '${_collection!.currentLeaveOutstanding} hari',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               if (records.isEmpty)
                 Card(
@@ -211,6 +318,25 @@ class _EmployeeRecordScreenState extends State<EmployeeRecordScreen> {
                               ),
                           ],
                         ),
+                        if (widget.statusFields.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          ...widget.statusFields.map(
+                            (field) => Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                children: [
+                                  Expanded(child: Text(field.label)),
+                                  Chip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(
+                                      _statusFieldLabel(record, field),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         ...widget.fields.map(
                           (field) => Padding(
@@ -242,6 +368,19 @@ class _EmployeeRecordScreenState extends State<EmployeeRecordScreen> {
                             ),
                           ),
                         ),
+                        if (widget.onDelete != null) ...[
+                          const Divider(),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: _canDelete(record)
+                                  ? () => _deleteRecord(record)
+                                  : null,
+                              icon: const Icon(Icons.delete_outline),
+                              label: const Text('Delete'),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

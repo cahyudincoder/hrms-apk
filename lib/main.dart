@@ -12,10 +12,14 @@ import 'models/pay_slip.dart';
 import 'screens/attendance_screen.dart';
 import 'screens/employee_record_screen.dart';
 import 'screens/inside_checktime_screen.dart';
+import 'screens/leave_request_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/performance_screen.dart';
+import 'screens/permit_request_screen.dart';
 import 'screens/skd_upload_screen.dart';
 import 'screens/slip_list_screen.dart';
 import 'screens/training_activity_screen.dart';
+import 'utils/device_file_saver.dart';
 
 void main() {
   runApp(const HrmsApp());
@@ -246,7 +250,7 @@ Future<void> _saveSlipPdf(
       : type;
   final fileName = '${fileType}_${slip.source}_${slip.period}_${slip.id}'
       .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-  await FileSaver.instance.saveToDownloads(
+  await saveDeviceFile(
     name: fileName,
     bytes: bytes,
     fileExtension: 'pdf',
@@ -513,22 +517,13 @@ class ProfileScreen extends StatelessWidget {
                                   key: 'terlambat_minutes',
                                   type: EmployeeRecordFieldType.duration,
                                 ),
-                                EmployeeRecordField(
-                                  label: 'Cuti',
-                                  key: 'cuti',
-                                ),
+                                EmployeeRecordField(label: 'Cuti', key: 'cuti'),
                                 EmployeeRecordField(
                                   label: 'Sakit',
                                   key: 'sakit',
                                 ),
-                                EmployeeRecordField(
-                                  label: 'Izin',
-                                  key: 'izin',
-                                ),
-                                EmployeeRecordField(
-                                  label: 'Alpa',
-                                  key: 'alpa',
-                                ),
+                                EmployeeRecordField(label: 'Izin', key: 'izin'),
+                                EmployeeRecordField(label: 'Alpa', key: 'alpa'),
                               ],
                             ),
                           ),
@@ -548,9 +543,30 @@ class ProfileScreen extends StatelessWidget {
                               icon: Icons.assignment_turned_in_outlined,
                               emptyMessage: 'Belum ada data Permit Record.',
                               loadRecords: api.permits,
+                              onDelete: (record) async => api.deletePermit(
+                                int.parse(record['id'].toString()),
+                              ),
                               titleKey: 'category',
                               subtitleKeys: const ['doc_date'],
-                              statusKey: 'status_disetujui2',
+                              statusKey: null,
+                              onCreate: (context) async =>
+                                  await Navigator.of(context).push<bool>(
+                                    MaterialPageRoute<bool>(
+                                      builder: (_) =>
+                                          PermitRequestScreen(api: api),
+                                    ),
+                                  ) ??
+                                  false,
+                              statusFields: const [
+                                EmployeeRecordStatusField(
+                                  label: 'Disetujui',
+                                  key: 'status_disetujui',
+                                ),
+                                EmployeeRecordStatusField(
+                                  label: 'Personalia',
+                                  key: 'status_personalia',
+                                ),
+                              ],
                               fields: const [
                                 EmployeeRecordField(
                                   label: 'Tanggal pengajuan',
@@ -604,12 +620,38 @@ class ProfileScreen extends StatelessWidget {
                           MaterialPageRoute<void>(
                             builder: (_) => EmployeeRecordScreen(
                               title: 'Leave Record',
+                              showLeaveBalance: true,
                               icon: Icons.event_available_outlined,
                               emptyMessage: 'Belum ada data Leave Record.',
                               loadRecords: api.leaves,
+                              onDelete: (record) async => api.deleteLeave(
+                                int.parse(record['id'].toString()),
+                              ),
                               titleKey: 'category',
                               subtitleKeys: const ['doc_date'],
-                              statusKey: 'status_approved2',
+                              statusKey: null,
+                              onCreate: (context) async =>
+                                  await Navigator.of(context).push<bool>(
+                                    MaterialPageRoute<bool>(
+                                      builder: (_) =>
+                                          LeaveRequestScreen(api: api),
+                                    ),
+                                  ) ??
+                                  false,
+                              statusFields: const [
+                                EmployeeRecordStatusField(
+                                  label: 'Approval 1',
+                                  key: 'status_approved',
+                                ),
+                                EmployeeRecordStatusField(
+                                  label: 'Approval 2',
+                                  key: 'status_approved2',
+                                ),
+                                EmployeeRecordStatusField(
+                                  label: 'Legalisasi',
+                                  key: 'status_legalized',
+                                ),
+                              ],
                               fields: const [
                                 EmployeeRecordField(
                                   label: 'Mulai cuti',
@@ -690,6 +732,19 @@ class ProfileScreen extends StatelessWidget {
                                 ),
                               ],
                             ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: itemWidth,
+                      child: _ModuleMenuCard(
+                        title: 'Performance',
+                        subtitle: 'Hasil penilaian kinerja',
+                        icon: Icons.assessment_outlined,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PerformanceScreen(api: api),
                           ),
                         ),
                       ),

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api_service.dart';
 import '../models/training.dart';
+import '../utils/device_file_saver.dart';
 
 class TrainingActivityScreen extends StatefulWidget {
   const TrainingActivityScreen({required this.api, super.key});
@@ -851,7 +852,7 @@ Future<void> _saveFile(
   required String extension,
 }) async {
   final safeName = name.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-  await FileSaver.instance.saveToDownloads(
+  await saveDeviceFile(
     name: safeName,
     bytes: bytes,
     fileExtension: extension,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api_service.dart';
 import '../models/pay_slip.dart';
+import '../utils/device_file_saver.dart';
 
 class SlipListScreen extends StatefulWidget {
   const SlipListScreen({
@@ -62,7 +63,7 @@ class _SlipListScreenState extends State<SlipListScreen> {
       await widget.downloadPdf(slip);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PDF tersimpan di Downloads/HRMS.')),
+        SnackBar(content: Text(savedPdfSuccessMessage())),
       );
     } on Exception catch (error) {
       if (!mounted) return;

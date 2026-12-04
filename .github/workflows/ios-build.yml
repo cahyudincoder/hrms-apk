@@ -1,0 +1,163 @@
+name: Build iOS (HRMS Mobile)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Build mode (unsigned-ipa requires no Apple cert; signed-ipa requires GitHub Secrets)'
+        required: true
+        default: 'unsigned-ipa'
+        type: choice
+        options:
+          - unsigned-ipa
+          - signed-ipa
+      export_method:
+        description: 'Export method for signed-ipa (app-store, ad-hoc, enterprise, development)'
+        required: false
+        default: 'app-store'
+        type: choice
+        options:
+          - app-store
+          - ad-hoc
+          - enterprise
+          - development
+      api_base_url:
+        description: 'HRMS API Base URL'
+        required: false
+        default: 'https://hrms.summitadyawinsa.co.id/api/mobile'
+        type: string
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'lib/**'
+      - 'ios/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/ios-build.yml'
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    env:
+      API_BASE_URL: ${{ inputs.api_base_url || 'https://hrms.summitadyawinsa.co.id/api/mobile' }}
+      BUILD_MODE: ${{ inputs.build_mode || 'unsigned-ipa' }}
+      EXPORT_METHOD: ${{ inputs.export_method || 'app-store' }}
+      BUNDLE_ID: id.co.summitadyawinsa.hrms
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Analyze and run unit/widget tests
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios
+        run: pod install --repo-update
+
+      - name: Build unsigned iOS app & package unsigned IPA
+        if: env.BUILD_MODE == 'unsigned-ipa'
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define=API_BASE_URL="${API_BASE_URL}"
+          mkdir -p build/ios/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r -y HRMS-Mobile-unsigned.ipa Payload
+
+      - name: Upload unsigned IPA artifact
+        if: env.BUILD_MODE == 'unsigned-ipa'
+        uses: actions/upload-artifact@v4
+        with:
+          name: HRMS-Mobile-iOS-unsigned
+          path: build/ios/ipa/HRMS-Mobile-unsigned.ipa
+          retention-days: 14
+
+      - name: Import Apple signing certificate and provisioning profile
+        if: env.BUILD_MODE == 'signed-ipa'
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
+        run: |
+          if [ -z "$BUILD_CERTIFICATE_BASE64" ] || [ -z "$BUILD_PROVISION_PROFILE_BASE64" ]; then
+            echo "Error: Missing Apple signing secrets (APPLE_CERTIFICATE_P12_BASE64 / APPLE_PROVISIONING_PROFILE_BASE64)."
+            exit 1
+          fi
+
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
+          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
+
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
+          echo -n "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode -o "$PP_PATH"
+
+          security create-keychain -p "${KEYCHAIN_PASSWORD:-ci-temp-keychain}" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "${KEYCHAIN_PASSWORD:-ci-temp-keychain}" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "${KEYCHAIN_PASSWORD:-ci-temp-keychain}" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          UUID=$(security cms -D -i "$PP_PATH" | plutil -extract UUID raw -)
+          PROFILE_NAME=$(security cms -D -i "$PP_PATH" | plutil -extract Name raw -)
+          cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"$UUID".mobileprovision
+
+          echo "PROVISIONING_PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+
+      - name: Generate ExportOptions.plist and build signed IPA
+        if: env.BUILD_MODE == 'signed-ipa'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>${EXPORT_METHOD}</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key>
+              <string>${PROVISIONING_PROFILE_NAME}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          flutter build ipa --release \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" \
+            --dart-define=API_BASE_URL="${API_BASE_URL}"
+
+      - name: Upload signed IPA artifact
+        if: env.BUILD_MODE == 'signed-ipa'
+        uses: actions/upload-artifact@v4
+        with:
+          name: HRMS-Mobile-iOS-signed
+          path: build/ios/ipa/*.ipa
+          retention-days: 14
+
+      - name: Clean up temporary keychain
+        if: always() && env.BUILD_MODE == 'signed-ipa'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true

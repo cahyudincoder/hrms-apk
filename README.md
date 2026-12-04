@@ -1,8 +1,8 @@
 # HRMS Mobile
 
-Flutter Android app for signing in to an HRMS account and viewing the employee profile linked to that account's email.
+Flutter mobile app (Android & iOS) for signing in to an HRMS account and viewing the employee profile linked to that account's email.
 
-The app connects to the Laravel API. It does not connect directly to the database. The login token is stored using Android secure storage; it expires after 30 days without activity and is revoked when the user logs out. The employee profile photo is displayed in a portrait rectangle.
+The app connects to the Laravel API. It does not connect directly to the database. The login token is stored using platform secure storage (Android Keystore / iOS Keychain); it expires after 30 days without activity and is revoked when the user logs out. The employee profile photo is displayed in a portrait rectangle.
 
 ## Laravel API
 
@@ -80,3 +80,45 @@ flutter build apk --release --dart-define=API_BASE_URL=https://hrms.summitadyawi
 ```
 
 The APK is written to `build/app/outputs/flutter-apk/`.
+
+## iOS Build (Cloud & Local)
+
+iOS support is configured under `ios/` with:
+
+- **Bundle Identifier:** `id.co.summitadyawinsa.hrms`
+- **Display Name:** `HRMS Mobile`
+- **Minimum iOS:** `14.0`
+- **Permissions (`ios/Runner/Info.plist`):** Camera (selfie & SKD capture), Location When In Use (attendance GPS), Photo Library (document picker), and Files app sharing (`UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`) so downloaded PDFs and training files appear under **Files → On My iPhone → HRMS Mobile**.
+
+### Option 1: Cloud Build via GitHub Actions (No Local Xcode Needed)
+
+Push this repository to GitHub and trigger **Actions → Build iOS (HRMS Mobile) → Run workflow**:
+
+- **`unsigned-ipa` mode:** Works immediately with zero Apple Developer setup; verifies compilation, tests, and produces `HRMS-Mobile-unsigned.ipa` as an artifact.
+- **`signed-ipa` mode:** Produces a signed `.ipa` for TestFlight, App Store, Ad-Hoc, or Enterprise distribution. Configure these repository secrets first:
+  - `APPLE_CERTIFICATE_P12_BASE64` — Base64-encoded Apple Distribution `.p12` certificate
+  - `APPLE_CERTIFICATE_PASSWORD` — Password for the `.p12` certificate
+  - `APPLE_PROVISIONING_PROFILE_BASE64` — Base64-encoded `.mobileprovision` profile for `id.co.summitadyawinsa.hrms`
+  - `APPLE_TEAM_ID` — 10-character Apple Developer Team ID
+  - `APPLE_KEYCHAIN_PASSWORD` — Any password string for the temporary CI keychain
+
+### Option 2: Cloud Build via Codemagic (Easiest TestFlight Signing)
+
+Connect this repository to [Codemagic](https://codemagic.io/) using `codemagic.yaml`:
+
+- **`ios-unsigned-check`:** Runs tests and builds `HRMS-Mobile-unsigned.ipa` without signing setup.
+- **`ios-release-testflight`:** Automatically signs with App Store Connect API integration (`codemagic_app_store_connect`) and uploads directly to TestFlight.
+
+### Option 3: Local Build on macOS (Requires Xcode + Flutter + CocoaPods)
+
+```bash
+flutter pub get
+cd ios && pod install && cd ..
+flutter build ipa --release --dart-define=API_BASE_URL=https://hrms.summitadyawinsa.co.id/api/mobile
+```
+
+To run on a local iOS Simulator or connected iPhone:
+
+```bash
+flutter run --dart-define=API_BASE_URL=https://hrms.summitadyawinsa.co.id/api/mobile
+```
